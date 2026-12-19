@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Readers Corner</title>
+<style>
+  :root{color-scheme:dark;--bg:#000;--card:#0b0b0b;--ink:#f2f2f2;--mute:#8c8c8c;--accent:#2dd4bf;--me:#14b8a6;--meink:#00110f;--them:#1a1a1a;--line:#242424;--live:#4ade80}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+  header{padding:13px 18px;border-bottom:1px solid var(--line);background:var(--card);display:flex;align-items:center;justify-content:space-between;gap:10px}
+  h1{font-family:Georgia,"Times New Roman",serif;font-size:20px;margin:0}
+  header small{display:block;color:var(--mute);font-size:12px;margin-top:2px;font-family:system-ui,sans-serif;font-weight:400}
+  #online{font-size:13px;color:var(--mute);white-space:nowrap}
+  #online::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live);margin-right:6px}
+  main{flex:1;display:flex;flex-direction:column;min-height:0;max-width:720px;width:100%;margin:0 auto}
+  button{font:inherit;border:0;border-radius:10px;padding:12px 24px;cursor:pointer;background:var(--accent);color:var(--meink)}
+  button.ghost{background:transparent;color:var(--mute);border:1px solid var(--line);padding:6px 12px;font-size:13px}
+  button:disabled{opacity:.5;cursor:default}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  #home{margin:auto;padding:24px;text-align:center}
+  #home h2{font-family:Georgia,"Times New Roman",serif;font-size:28px;margin:0 0 10px}
+  #home p{color:var(--mute);margin:0 0 24px;line-height:1.6}
+  #cancel{display:none;margin-top:12px}
+  #status{display:block;margin-top:14px;font-size:13px;color:var(--mute);min-height:18px}
+  #chat{display:none;flex:1;flex-direction:column;min-height:0}
+  #bar{display:flex;gap:8px;padding:8px 14px;align-items:center;justify-content:space-between;font-size:14px;color:var(--mute)}
+  #bar div{display:flex;gap:6px}
+  #msgs{flex:1;overflow-y:auto;padding:8px 14px;display:flex;flex-direction:column;gap:6px}
+  .m{max-width:78%;padding:9px 13px;border-radius:14px;line-height:1.45;word-wrap:break-word;white-space:pre-wrap}
+  .m.me{align-self:flex-end;background:var(--me);color:var(--meink);border-bottom-right-radius:4px}
+  .m.them{align-self:flex-start;background:var(--them);border-bottom-left-radius:4px}
+  .sys{align-self:center;font-size:13px;color:var(--mute);padding:6px;text-align:center}
+  form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:var(--card)}
+  input{flex:1;font:inherit;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  footer{font-size:12px;color:var(--mute);text-align:center;padding:8px 12px;border-top:1px solid var(--line);line-height:1.5}
+</style>
+</head>
+<body>
+<header>
+  <h1>Readers Corner<small>For the readers of Shormi Sultana</small></h1>
+  <span id="online">Online: …</span>
+</header>
+<main>
+  <section id="home">
+    <h2>Hi, ready to meet someone?</h2>
+    <p>Chat with a fellow reader. No names, no faces.<br>When both of you leave, every message is deleted.</p>
+    <button id="start" disabled>Start chatting</button><br>
+    <button class="ghost" id="cancel">Cancel search</button>
+    <span id="status">Connecting…</span>
+  </section>
+  <section id="chat">
+    <div id="bar"><span id="state">Connected</span><div><button class="ghost" id="report">Report</button><button class="ghost" id="leave">Leave chat</button></div></div>
+    <div id="msgs" aria-live="polite"></div>
+    <form id="form"><input id="text" maxlength="500" autocomplete="off" placeholder="Type a message…"><button type="submit">Send</button></form>
+  </section>
+</main>
+<footer>Nobody here knows each other. Don't share your real name, phone number or address. Made by readers, for readers.</footer>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getDatabase, ref, get, push, set, remove, onValue, onChildAdded, onDisconnect, runTransaction, query, limitToLast, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyC4bEEIpxwUPuTN2WZCWANCfj6jwhTCVZQ",
+  authDomain: "readers-corner-30b43.firebaseapp.com",
+  databaseURL: "https://readers-corner-30b43-default-rtdb.firebaseio.com",
+  projectId: "readers-corner-30b43",
+  storageBucket: "readers-corner-30b43.firebasestorage.app",
+  messagingSenderId: "1013878209253",
+  appId: "1:1013878209253:web:a3e83015f95c693851720c"
+};
+const ROOT = "shormi";
+const db = getDatabase(initializeApp(firebaseConfig));
+const auth = getAuth();
+const $ = id => document.getElementById(id);
+const BAD = ["fuck","bitch"]; // add more words here
+const clean = t => BAD.reduce((s,w)=>s.replace(new RegExp(w,"gi"),"***"), t);
+let me = null, searching = false, roomId = null, started = false, lastSent = 0, unsubs = [], waitTimer = null, ghostTimer = null;
+
+function sys(t){ const d=document.createElement("div"); d.className="sys"; d.textContent=t; $("msgs").appendChild(d); $("msgs").scrollTop=$("msgs").scrollHeight; }
+function idle(msg){ searching=false; $("start").disabled=false; $("cancel").style.display="none"; $("status").textContent = msg||"Ready"; }
+
+signInAnonymously(auth).then(cred => {
+  me = cred.user.uid; $("start").disabled = false; $("status").textContent = "Ready";
+  const pres = ref(db, `${ROOT}/presence/${me}`);
+  set(pres, true); onDisconnect(pres).remove();
+  onValue(ref(db, `${ROOT}/presence`), s => { $("online").textContent = "Online: " + (s.exists() ? Object.keys(s.val()).length : 1); });
+}).catch(() => { $("status").textContent = "Couldn't connect. Please refresh the page."; });
+
+async function stopWaiting(){
+  clearTimeout(waitTimer); unsubs.forEach(f=>f()); unsubs=[];
+  const slot = ref(db, `${ROOT}/waiting/slot`);
+  onDisconnect(slot).cancel();
+  await runTransaction(slot, cur => (cur && cur.uid === me) ? null : cur);
+  remove(ref(db, `${ROOT}/matches/${me}`));
+}
+
+$("start").onclick = async () => {
+  if (searching) return;
+  searching = true; $("start").disabled = true; $("cancel").style.display = "inline-block"; $("status").textContent = "Looking for someone…";
+  const slot = ref(db, `${ROOT}/waiting/slot`); let matched = null;
+  try {
+    await runTransaction(slot, cur => {
+      if (cur && cur.uid !== me && Date.now()-cur.ts < 60000) { matched = cur.uid; return null; }
+      return { uid: me, ts: Date.now() };
+    });
+  } catch { idle("Something went wrong. Please try again."); return; }
+  if (matched) {
+    const id = push(ref(db, `${ROOT}/rooms`)).key;
+    await set(ref(db, `${ROOT}/matches/${matched}`), id);
+    searching = false; $("cancel").style.display = "none"; openRoom(id);
+  } else {
+    onDisconnect(slot).remove();
+    const mref = ref(db, `${ROOT}/matches/${me}`);
+    const off = onValue(mref, snap => {
+      if (!snap.exists()) return;
+      const id = snap.val(); clearTimeout(waitTimer); off(); onDisconnect(slot).cancel();
+      remove(mref); searching = false; $("cancel").style.display = "none"; openRoom(id);
+    });
+    unsubs.push(off);
+    waitTimer = setTimeout(async () => { await stopWaiting(); idle("No one is around right now. Try again in a bit."); }, 60000);
+  }
+};
+$("cancel").onclick = async () => { await stopWaiting(); idle(); };
+
+function openRoom(id){
+  roomId = id; started = false; $("msgs").innerHTML = ""; $("text").disabled = false;
+  $("home").style.display = "none"; $("chat").style.display = "flex"; $("state").textContent = "Connected";
+  const mine = ref(db, `${ROOT}/rooms/${roomId}/users/${me}`);
+  set(mine, true); onDisconnect(mine).remove();
+  ghostTimer = setTimeout(() => { if (!started) { sys("The other person couldn't connect. Leave and start again."); $("state").textContent = "Not connected"; } }, 15000);
+  unsubs.push(onValue(ref(db, `${ROOT}/rooms/${roomId}/users`), snap => {
+    const n = snap.exists() ? Object.keys(snap.val()).length : 0;
+    if (n >= 2 && !started) { started = true; clearTimeout(ghostTimer); }
+    if (started && n < 2) { sys("The other person has left. Leave the chat to meet someone new."); $("state").textContent = "They left"; $("text").disabled = true; }
+  }));
+  unsubs.push(onChildAdded(ref(db, `${ROOT}/rooms/${roomId}/messages`), snap => {
+    const v = snap.val(), d = document.createElement("div");
+    d.className = "m " + (v.u === me ? "me" : "them"); d.textContent = v.t;
+    $("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight;
+  }));
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault(); const t = $("text").value.trim();
+  if (!t || !roomId || $("text").disabled || Date.now()-lastSent < 800) return;
+  lastSent = Date.now(); $("text").value = "";
+  push(ref(db, `${ROOT}/rooms/${roomId}/messages`), { u: me, t: clean(t).slice(0,500), ts: serverTimestamp() });
+};
+
+$("leave").onclick = async () => {
+  clearTimeout(ghostTimer); unsubs.forEach(f=>f()); unsubs=[];
+  if (roomId) {
+    const id = roomId; roomId = null;
+    const mine = ref(db, `${ROOT}/rooms/${id}/users/${me}`);
+    onDisconnect(mine).cancel(); await remove(mine);
+    const left = await get(ref(db, `${ROOT}/rooms/${id}/users`));
+    if (!left.exists()) remove(ref(db, `${ROOT}/rooms/${id}`));
+  }
+  $("text").disabled = false; $("chat").style.display = "none"; $("home").style.display = "block"; idle();
+};
+
+$("report").onclick = async () => {
+  if (!roomId) return;
+  const snap = await get(query(ref(db, `${ROOT}/rooms/${roomId}/messages`), limitToLast(20)));
+  push(ref(db, `${ROOT}/reports`), { by: me, room: roomId, ts: serverTimestamp(), last: snap.exists() ? Object.values(snap.val()) : [] });
+  sys("Report sent. Thank you.");
+};
+
+addEventListener("beforeunload", () => { if (searching) remove(ref(db, `${ROOT}/waiting/slot`)); });
+</script>
+</body>
+</html>
