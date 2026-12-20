@@ -34,7 +34,7 @@
   .sys{align-self:center;font-size:13px;color:var(--mute);padding:6px;text-align:center}
   form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:var(--card)}
   input{flex:1;font:inherit;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
-  .m{position:relative;touch-action:pan-y}
+  .m{position:relative;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   .m::before{content:"↩";position:absolute;left:-30px;top:50%;transform:translateY(-50%);color:var(--accent);font-size:18px;opacity:var(--p,0)}
   .quote{border-left:3px solid var(--accent);padding:3px 8px;margin-bottom:6px;font-size:13px;border-radius:4px;background:rgba(255,255,255,.07);opacity:.9;cursor:pointer}
   .quote b{display:block;font-size:11px;font-weight:600;color:var(--accent)}
@@ -190,16 +190,27 @@ function openRoom(id){
     }
     const tx = document.createElement("span"); tx.textContent = v.t; d.appendChild(tx);
     // swipe right to reply
-    let sx = 0, sy = 0, dx = 0, drag = false;
-    d.addEventListener("pointerdown", e => { if ($("text").disabled) return; sx = e.clientX; sy = e.clientY; dx = 0; drag = true; d.style.transition = "none"; });
+    let sx = 0, sy = 0, dx = 0, drag = false, holdT = null;
+    d.addEventListener("contextmenu", e => e.preventDefault());
+    d.addEventListener("pointerdown", e => { if ($("text").disabled) return; sx = e.clientX; sy = e.clientY; dx = 0; drag = true; d.style.transition = "none";
+      // press and hold to reply
+      clearTimeout(holdT);
+      holdT = setTimeout(() => {
+        if (!drag) return; drag = false;
+        startReply(snap.key, v.t, mine);
+        d.classList.add("flash"); setTimeout(() => d.classList.remove("flash"), 400);
+      }, 500);
+    });
     d.addEventListener("pointermove", e => {
       if (!drag) return;
       const mx = e.clientX - sx, my = e.clientY - sy;
+      if (Math.abs(mx) > 10 || Math.abs(my) > 10) clearTimeout(holdT);
       if (Math.abs(my) > Math.abs(mx) && mx < 12) return;
       dx = Math.max(0, Math.min(mx, 80));
       d.style.transform = `translateX(${dx}px)`; d.style.setProperty("--p", Math.min(dx / 60, 1));
     });
     const end = () => {
+      clearTimeout(holdT);
       if (!drag) return; drag = false;
       d.style.transition = "transform .2s"; d.style.transform = ""; d.style.setProperty("--p", 0);
       if (dx >= 60) { startReply(snap.key, v.t, mine); }
